@@ -206,6 +206,22 @@ main.noanim .hbar > i,main.noanim .cbar > i,main.noanim .gbar > i{animation:none
 .rtxt span{display:block;font-size:11.5px;color:var(--dim2);margin-top:1px}
 .ramt{font-size:14px;font-weight:500;font-variant-numeric:tabular-nums;white-space:nowrap}
 .ramt.sav{color:var(--sage)}
+/* full movements list */
+.sect .link{padding:7px 3px;margin:-7px -3px}
+.msum{padding:7px 17px 10px;border-radius:20px;margin-bottom:18px}
+.msrow{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding:8px 0;
+  border-bottom:1px solid rgba(255,255,255,.055)}
+.msrow:last-child{border-bottom:0}
+.msrow > span{font-size:11.5px;color:var(--dim);letter-spacing:.04em}
+.msrow > b{font-size:16px;font-weight:500;color:#F3F6FB;font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+.msrow > b.sav{color:var(--sage)}
+.mday{margin-bottom:18px}
+.mday:last-child{margin-bottom:0}
+.mdayhead{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin:0 3px 8px}
+.mdayhead > span{font-size:11.5px;color:var(--dim);letter-spacing:.05em}
+.mdaytot{display:flex;align-items:baseline;gap:8px;font-variant-numeric:tabular-nums}
+.mdaytot b{font-size:12.5px;font-weight:500;color:#C6D0DF}
+.mdaytot i{font-size:11.5px;font-style:normal;color:var(--sage)}
 
 /* next card */
 .next{padding:15px 17px;display:flex;align-items:center;gap:14px;border-radius:20px}
@@ -836,13 +852,13 @@ function nextCard(st){
 
 function movements(){
   var out=[];
-  cycleExp().forEach(function(e){
+  cycleExp().forEach(function(e,i){
     var label=e.cat==='debt'?'مديونية':catName(e.cat);
-    out.push({kind:'exp',id:e.id,amt:e.amt,title:e.note||label,sub:(e.note?label+' · ':'')+dayLabel(e.date),date:e.date,color:catColor(e.cat),ord:e.id});
+    out.push({kind:'exp',id:e.id,amt:e.amt,title:e.note||label,sub:(e.note?label+' · ':'')+dayLabel(e.date),date:e.date,color:catColor(e.cat),ord:i});
   });
-  cycleSav().forEach(function(e){
+  cycleSav().forEach(function(e,i){
     var g=e.goal?S.goals.filter(function(x){return x.id===e.goal})[0]:null;
-    out.push({kind:'sav',id:e.id,amt:e.amt,title:g?g.name:'تحويش',sub:'تحويش · '+dayLabel(e.date),date:e.date,color:'#8FB69B',ord:e.id});
+    out.push({kind:'sav',id:e.id,amt:e.amt,title:g?g.name:'تحويش',sub:'تحويش · '+dayLabel(e.date),date:e.date,color:'#8FB69B',ord:i});
   });
   out.sort(function(a,b){ return a.date<b.date?1:a.date>b.date?-1:(a.ord<b.ord?1:-1); });
   return out;
@@ -873,8 +889,42 @@ function dailyCard(st){
   '</div>';
 }
 
+var movAll=false;
+function dayTitle(iso){ return iso===todayISO()?'النهاردة':dayLabel(iso); }
+function moveGroups(){
+  var out=[], cur=null;
+  movements().forEach(function(m){
+    if(!cur||cur.date!==m.date){ cur={date:m.date,items:[],exp:0,sav:0}; out.push(cur); }
+    cur.items.push(m);
+    if(m.kind==='sav') cur.sav+=m.amt; else cur.exp+=m.amt;
+  });
+  return out;
+}
+function allMovements(st){
+  var mv=movements();
+  var html='<div class="ov">'+
+    '<div class="sect" style="margin-top:2px"><span>كل الحركات</span>'+
+      '<button class="link" data-act="mov:less">أقل</button></div>'+
+    '<div class="card msum">'+
+      '<div class="msrow"><span>اتصرف في الدورة</span><b dir="ltr">'+money(st.spent)+'</b></div>'+
+      (st.savedM>0?'<div class="msrow"><span>اتحوّش في الدورة</span><b class="sav" dir="ltr">'+money(st.savedM)+'</b></div>':'')+
+      '<div class="msrow"><span>عدد الحركات</span><b dir="ltr">'+mv.length+'</b></div>'+
+    '</div>';
+  if(!mv.length) return html+'<div class="empty">مفيش حركات</div></div>';
+  html+=moveGroups().map(function(g){
+    return '<div class="mday">'+
+      '<div class="mdayhead"><span>'+esc(dayTitle(g.date))+'</span><span class="mdaytot">'+
+        (g.exp>0?'<b dir="ltr">−'+money(g.exp)+'</b>':'')+
+        (g.sav>0?'<i dir="ltr">+'+money(g.sav)+'</i>':'')+
+      '</span></div>'+
+      '<ul class="rows">'+g.items.map(moveRow).join('')+'</ul>'+
+    '</div>';
+  }).join('');
+  return html+'</div>';
+}
 function viewOver(){
   var st=stats(), mv=movements();
+  if(movAll) return allMovements(st);
   var recent=mv.slice(0,7);
   return '<div class="ov">'+
     '<div class="col">'+
@@ -884,7 +934,7 @@ function viewOver(){
       nextCard(st)+
     '</div>'+
     '<div class="col">'+
-      '<div class="sect"><span>آخر الحركات</span>'+(mv.length>7?'<button class="link" data-act="tab:cats">الكل</button>':'')+'</div>'+
+      '<div class="sect"><span>آخر الحركات</span>'+(mv.length?'<button class="link" data-act="mov:all">الكل</button>':'')+'</div>'+
       (recent.length?'<ul class="rows">'+recent.map(moveRow).join('')+'</ul>':'<div class="empty">مفيش حركات</div>')+
     '</div>'+
   '</div>';
@@ -988,7 +1038,7 @@ function paintNum(key,val){
 }
 /* main screen updates in place after a quick add: no full re-render */
 function refreshOver(){
-  if(S.view!=='over'){ render(true); return; }
+  if(S.view!=='over'||movAll){ render(true); return; }
   var st=stats(), d=dailyInfo(st), t=todayTotal();
   paintNum('left',st.left); paintNum('committed',st.committed); paintNum('saved',st.savedAll);
   paintNum('debts',st.debtsLeft); paintNum('qtoday',t);
@@ -1189,7 +1239,8 @@ document.addEventListener('click',function(e){
   var parts=act.split(':'), a=parts[0], arg=parts[1];
 
   if(a==='close'){ closeSheet(); return; }
-  if(a==='tab'){ S.view=arg; save(); render(); window.scrollTo({top:0,behavior:'smooth'}); return; }
+  if(a==='tab'){ S.view=arg; movAll=false; save(); render(); window.scrollTo({top:0,behavior:'smooth'}); return; }
+  if(a==='mov'){ movAll=(arg==='all'); render(true); window.scrollTo({top:0,behavior:'smooth'}); return; }
   if(a==='prev'||a==='next'){
     S.cycle = a==='next' ? nextStart(S.cycle) : prevStart(S.cycle);
     save(); render(); return;
