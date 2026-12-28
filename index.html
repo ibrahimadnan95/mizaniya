@@ -541,7 +541,7 @@ var KW=[
 /* ---------- state ---------- */
 function fresh(){
   return {v:1,cur:'ج.م',pays:{},cats:DEFCATS.map(function(c){return {id:c[0],name:c[1],pct:c[2],tier:c[3]}}),
-    exp:[],sav:[],debts:[],goals:[],payday:23,cycle:'',view:'over',lastExp:'',bkAsk:''};
+    exp:[],sav:[],debts:[],goals:[],payday:23,cycle:'',view:'over',lastExp:'',bkAsk:'',potAsk:''};
 }
 var S=(function load(){
   try{
@@ -966,6 +966,38 @@ function backupCard(){
       '<button class="btn ghost" data-act="bkdismiss">بعدين</button></div>'+
   '</div>';
 }
+function cycleLeft(k){
+  var p=payFor(k), sp=0, sv=0;
+  S.exp.forEach(function(e){ if(inCycle(e.date,k)) sp+=e.amt; });
+  S.sav.forEach(function(e){ if(inCycle(e.date,k)) sv+=e.amt; });
+  return p-sp-sv;
+}
+function potDue(){
+  var c=curCycle();
+  if(S.potAsk===c) return null;
+  var prev=prevStart(c);
+  if(prev>=c) return null;
+  var l=cycleLeft(prev);
+  if(!(l>0)) return null;
+  return {amt:l,cycle:prev};
+}
+function potCard(d){
+  return '<div class="card bku" id="potcard">'+
+    '<div class="bt"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4.4v9.2M8.5 10.1 12 13.6l3.5-3.5"/><path d="M4.8 17.4c0 1.2 3.2 2.1 7.2 2.1s7.2-.9 7.2-2.1"/></svg><span>فاضل من الدورة اللي فاتت</span></div>'+
+    '<div class="bs"><span dir="ltr">'+money(d.amt)+'</span> '+esc(S.cur)+' لسه في إيدك، تحوّشه؟</div>'+
+    '<div class="bb"><button class="btn primary" data-act="potsave">حوّشه</button>'+
+      '<button class="btn ghost" data-act="potdismiss">سيبـه</button></div>'+
+  '</div>';
+}
+function sheetPotSave(amt){
+  openSheet(
+    '<div class="stitle">تحويش</div>'+
+    '<div class="amtrow"><input class="amtinput" id="amt" inputmode="decimal" autocomplete="off" placeholder="0" value="'+money(amt)+'"><span class="amtcur">'+S.cur+'</span></div>'+
+    '<div class="hint" style="margin:-6px 0 18px">فاضل من الدورة اللي فاتت</div>'+
+    '<button class="btn primary" data-act="addpotprev">تم</button>',
+    '#potnoautofocus');
+  setTimeout(function(){ fitAmt($('#amt')); },170);
+}
 function viewOver(){
   var st=stats(), mv=movements();
   if(movAll) return allMovements(st);
@@ -1115,7 +1147,12 @@ function render(live){
   renderTabs();
   var html = S.view==='cats'?viewCats(): S.view==='goals'?viewGoals(): S.view==='debts'?viewDebts(): S.view==='an'?viewAnalysis(): viewOver();
   var m=$('#main');
-  m.innerHTML=((bkNeeded()&&!(S.view==='over'&&movAll))?backupCard():'')+html;
+  var top='';
+  if(!(S.view==='over'&&movAll)){
+    if(bkNeeded()) top+=backupCard();
+    else { var pd=potDue(); if(pd) top+=potCard(pd); }
+  }
+  m.innerHTML=top+html;
   m.classList.remove('in');
   if(live){ m.classList.add('noanim'); }
   else { m.classList.remove('noanim'); void m.offsetWidth; m.classList.add('in'); }
@@ -1165,6 +1202,7 @@ function sheetExpense(){
   openSheet(
     '<div class="stitle">'+(d.mode==='edit'?'تعديل':'مصروف جديد')+'</div>'+
     '<div class="amtrow"><input class="amtinput" id="amt" inputmode="decimal" autocomplete="off" placeholder="0" value="'+(d.amt?money(d.amt):'')+'"><span class="amtcur">'+S.cur+'</span></div>'+
+    (d.ref?'<div class="hint" style="margin:-6px 0 16px">فاضل <span dir="ltr">'+money(d.ref.rem)+'</span> من <span dir="ltr">'+money(d.ref.alloc)+'</span></div>':'')+
     '<div class="chips" id="chips">'+chips+'</div>'+
     '<div class="field"><input id="note" placeholder="إيه ده؟" autocomplete="off" value="'+esc(d.note||'')+'"></div>'+
     '<div class="datepill"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><rect x="3.5" y="5.5" width="17" height="15" rx="3"/><path d="M8 3v4M16 3v4M3.5 10.5h17"/></svg><span id="dlabel">'+dayLabel(d.date)+'</span><input type="date" id="edate" value="'+d.date+'"></div>'+
@@ -1305,7 +1343,7 @@ document.addEventListener('click',function(e){
   if(a==='paynext'){
     var n=stats().next;
     if(!n) return;
-    draft={mode:'add',amt:Math.round(n.rem),cat:n.cat.id,note:'',date:todayISO()};
+    draft={mode:'add',amt:0,cat:n.cat.id,note:'',date:todayISO(),ref:{rem:n.rem,alloc:n.alloc}};
     sheetExpense(); return;
   }
   if(a==='exp'){
@@ -1404,8 +1442,24 @@ document.addEventListener('click',function(e){
     save(); closeSheet(); render(); toast('اتحفظ'); return;
   }
   if(a==='bkdismiss'){
-    S.bkAsk=curCycle(); save();
-    var bk=$('#bkcard'); if(bk&&bk.parentNode) bk.parentNode.removeChild(bk);
+    S.bkAsk=curCycle(); save(); render(true);
+    return;
+  }
+  if(a==='potsave'){
+    var pdd=potDue(); if(!pdd) return;
+    sheetPotSave(pdd.amt); return;
+  }
+  if(a==='potdismiss'){
+    S.potAsk=curCycle(); save(); render(true);
+    return;
+  }
+  if(a==='addpotprev'){
+    var pv2=parseNum($('#amt').value);
+    if(pv2<=0){ toast('اكتب المبلغ'); return; }
+    var pdq=potDue(), pc0=pdq?pdq.cycle:prevStart(curCycle());
+    var pend=isoOf(new Date(parseISO(nextStart(pc0)).getTime()-864e5));
+    S.sav.push({id:uid(),amt:Math.round(pv2),goal:null,date:pend});
+    S.potAsk=curCycle(); save(); closeSheet(); render(); toast('اتحوّش');
     return;
   }
   if(a==='export'){
@@ -1416,8 +1470,8 @@ document.addEventListener('click',function(e){
       document.body.appendChild(link); link.click(); link.remove();
       setTimeout(function(){URL.revokeObjectURL(url)},3000);
       S.lastExp=todayISO(); save();
-      var bk=$('#bkcard'); if(bk&&bk.parentNode) bk.parentNode.removeChild(bk);
       var bl=$('#bkline'); if(bl) bl.textContent=bkLine();
+      render(true);
       toast('اتصدّر');
     }catch(err){ toast('مش متاح'); }
     return;
